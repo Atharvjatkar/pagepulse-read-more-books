@@ -1,0 +1,23 @@
+{
+  "name": "pagepulse",
+  "version": "1.0.0",
+  "description": "PagePulse — Track 1 (Read More Books): Editorial reading tracker, daily streak engine, highlight vault, and SM-2 spaced-repetition recall assistant.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "keywords": [
+    "reading",
+    "books",
+    "spaced-repetition",
+    "sm-2",
+    "highlights",
+    "sarvam"
+  ],
+  "license": "MIT"
+}

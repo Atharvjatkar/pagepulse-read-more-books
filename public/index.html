@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PagePulse — Read More Books &amp; Remember It</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none">
+            <path d="M5 4.5C5 3.67 5.67 3 6.5 3H20a2.5 2.5 0 0 1 2.5 2.5v17.5a2 2 0 0 1-2 2H6.5A1.5 1.5 0 0 1 5 23.5v-19Z" stroke="currentColor" stroke-width="1.8"/>
+            <path d="M8.5 14h2.6l1.7-3.8 2.4 7.6 1.8-3.8h2.5" stroke="#e0a96d" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">PagePulse</div>
+          <div class="brand-subtitle">Resolution 01 &middot; Read More &amp; Remember It</div>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Workspace sections">
+        <button class="nav-tab active" data-tab="desk">Reading Desk</button>
+        <button class="nav-tab" data-tab="quiz">
+          Recall Quiz <span class="badge-pill" id="nav-due-count">0</span>
+        </button>
+        <button class="nav-tab" data-tab="highlights">Highlights</button>
+        <button class="nav-tab" data-tab="ai">AI Recall Studio</button>
+      </nav>
+
+      <div class="topbar-meta">
+        <span class="engine-badge" id="ai-mode-badge" title="Recall generation engine">Offline Synthesis</span>
+      </div>
+    </header>
+
+    <section class="pulse-strip" aria-label="Daily reading summary">
+      <div class="stat-tile">
+        <span class="stat-label">Reading Streak</span>
+        <div class="stat-value"><span id="stat-streak">0</span> <small>days</small></div>
+        <span class="stat-sub" id="stat-longest-streak">Best: 0 days</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-label">Today's Pages</span>
+        <div class="stat-value"><span id="stat-today-pages">0</span> <small>/ <span id="stat-daily-goal">25</span></small></div>
+        <div class="mini-bar"><div class="mini-bar-fill" id="stat-goal-bar"></div></div>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-label">Due for Recall</span>
+        <div class="stat-value"><span id="stat-due-cards">0</span> <small>cards</small></div>
+        <span class="stat-sub" id="stat-total-cards">0 total in deck</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-label">Lifetime Pages</span>
+        <div class="stat-value"><span id="stat-total-pages">0</span></div>
+        <span class="stat-sub" id="stat-books-completed">0 books finished</span>
+      </div>
+    </section>
+
+    <main class="main-content">
+      <!-- TAB 1: READING DESK & BOOK SHELF -->
+      <section class="tab-panel active" id="tab-desk">
+        <div class="desk-grid">
+          <div class="stack-col">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>14-Day Reading Rhythm</h2>
+                  <p class="muted">Daily pages logged vs. your <button class="inline-link" id="btn-edit-goal" type="button">daily goal</button></p>
+                </div>
+                <span class="pill-note" id="goal-status-pill">Keep going</span>
+              </div>
+              <div class="rhythm-chart" id="rhythm-chart" aria-label="14 day reading history"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2>Log Reading Session</h2>
+                  <p class="muted">Advances your book progress &amp; extends your streak</p>
+                </div>
+              </div>
+              <form id="session-form" class="form-grid">
+                <label class="field">
+                  <span>Book</span>
+                  <select name="bookId" id="session-book-select" required></select>
+                </label>
+                <div class="field-row">
+                  <label class="field">
+                    <span>Pages Read</span>
+                    <input type="number" name="pagesRead" min="1" max="2000" value="20" required />
+                  </label>
+                  <label class="field">
+                    <span>Minutes</span>
+                    <input type="number" name="minutes" min="1" max="600" value="25" />
+                  </label>
+                </div>
+                <label class="field">
+                  <span>Session Note (optional)</span>
+                  <input type="text" name="note" placeholder="e.g., Chapter 4 — mental models &amp; retrieval cues" />
+                </label>
+                <button class="btn btn-primary" type="submit">Log Pages</button>
+              </form>
+            </article>
+          </div>
+
+          <div class="shelf-col">
+            <article class="card shelf-card">
+              <div class="card-header wrap">
+                <div>
+                  <h2>Book Shelf</h2>
+                  <p class="muted">Track progress across active, queued, and finished volumes</p>
+                </div>
+                <button class="btn btn-accent" id="btn-open-add-book" type="button">+ Add Book</button>
+              </div>
+
+              <div class="filter-bar" id="shelf-filters">
+                <button class="chip active" data-filter="all">All</button>
+                <button class="chip" data-filter="reading">Reading</button>
+                <button class="chip" data-filter="completed">Completed</button>
+                <button class="chip" data-filter="want">Want to Read</button>
+              </div>
+
+              <div class="book-list" id="book-list"></div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: SM-2 RECALL QUIZ -->
+      <section class="tab-panel" id="tab-quiz">
+        <div class="quiz-layout">
+          <article class="card quiz-stage-card">
+            <div class="card-header">
+              <div>
+                <h2>Active Recall Session</h2>
+                <p class="muted">Powered by SM-2 spaced repetition &middot; Space to flip, 1 / 2 / 3 to rate</p>
+              </div>
+              <span class="pill-note" id="quiz-queue-label">0 due</span>
+            </div>
+
+            <div id="quiz-stage"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header wrap">
+              <div>
+                <h2>Recall Card Deck</h2>
+                <p class="muted">Create manual flashcards or inspect scheduled intervals</p>
+              </div>
+              <button class="btn btn-ghost" id="btn-toggle-new-card" type="button">+ New Card</button>
+            </div>
+
+            <form id="card-form" class="form-grid hidden" style="margin-bottom: 1.25rem;">
+              <label class="field">
+                <span>Book</span>
+                <select name="bookId" id="card-book-select" required></select>
+              </label>
+              <label class="field">
+                <span>Question (Front)</span>
+                <textarea name="front" rows="2" placeholder="What idea or mechanism do you want to recall?" required></textarea>
+              </label>
+              <label class="field">
+                <span>Answer (Back)</span>
+                <textarea name="back" rows="2" placeholder="Concise, testable answer..." required></textarea>
+              </label>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit">Save Card</button>
+                <button class="btn btn-ghost" id="btn-cancel-new-card" type="button">Cancel</button>
+              </div>
+            </form>
+
+            <div class="deck-list" id="deck-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 3: HIGHLIGHTS VAULT -->
+      <section class="tab-panel" id="tab-highlights">
+        <div class="highlights-layout">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>Capture Highlight</h2>
+                <p class="muted">Save passages with your own synthesis while the idea is fresh</p>
+              </div>
+            </div>
+            <form id="highlight-form" class="form-grid">
+              <div class="field-row">
+                <label class="field" style="flex: 2;">
+                  <span>Book</span>
+                  <select name="bookId" id="highlight-book-select" required></select>
+                </label>
+                <label class="field" style="flex: 1;">
+                  <span>Page</span>
+                  <input type="number" name="page" min="1" placeholder="e.g. 42" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Passage / Quote</span>
+                <textarea name="quote" rows="3" placeholder="Paste or type a resonant quote from the book..." required></textarea>
+              </label>
+              <label class="field">
+                <span>Personal Reflection (optional)</span>
+                <textarea name="note" rows="2" placeholder="Why does this matter? How does it connect to something else you know?"></textarea>
+              </label>
+              <button class="btn btn-primary" type="submit">Save Highlight</button>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-header wrap">
+              <div>
+                <h2>Highlight Vault</h2>
+                <p class="muted">Convert any saved passage into an active-recall flashcard</p>
+              </div>
+              <select id="highlight-filter-book" class="compact-select" aria-label="Filter highlights by book">
+                <option value="all">All Books</option>
+              </select>
+            </div>
+            <div class="highlight-list" id="highlight-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB 4: AI RECALL STUDIO -->
+      <section class="tab-panel" id="tab-ai">
+        <div class="ai-layout">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2>AI Recall &amp; Summary Studio</h2>
+                <p class="muted">Distill any passage or chapter notes into key takeaways and SM-2 flashcards</p>
+              </div>
+            </div>
+            <form id="ai-form" class="form-grid">
+              <div class="field-row">
+                <label class="field" style="flex: 2;">
+                  <span>Book</span>
+                  <select name="bookId" id="ai-book-select" required></select>
+                </label>
+                <label class="field" style="flex: 1;">
+                  <span>Chapter / Page</span>
+                  <input type="text" name="chapter" id="ai-chapter-input" placeholder="e.g. Ch. 3, p. 74" />
+                </label>
+              </div>
+              <label class="field">
+                <span>Passage or Reading Notes</span>
+                <textarea name="text" id="ai-text-input" rows="6" placeholder="Paste a paragraph, highlight, or messy reading notes here..." required></textarea>
+              </label>
+              <div class="form-actions">
+                <button class="btn btn-accent" type="submit" id="ai-submit-btn">Generate Recall &amp; Summary</button>
+              </div>
+            </form>
+          </article>
+
+          <article class="card">
+            <div class="card-header wrap">
+              <div>
+                <h2>Distilled Output</h2>
+                <p class="muted" id="ai-result-meta">Ready to synthesize your passage</p>
+              </div>
+              <button class="btn btn-primary hidden" id="btn-save-all-ai" type="button">Add All Cards to Deck</button>
+            </div>
+            <div id="ai-results" class="ai-results-empty">
+              <p class="muted">Submit a passage on the left to extract a 3-point summary and active-recall flashcards. Works with Sarvam AI when <code>SARVAM_API_KEY</code> is set, or seamlessly offline.</p>
+            </div>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ADD BOOK MODAL -->
+  <div class="modal-backdrop hidden" id="add-book-modal" role="dialog" aria-modal="true" aria-labelledby="add-book-title">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 id="add-book-title">Add Book to Shelf</h2>
+        <button class="icon-btn" id="btn-close-add-book" type="button" aria-label="Close modal">&times;</button>
+      </div>
+      <form id="add-book-form" class="form-grid">
+        <label class="field">
+          <span>Title</span>
+          <input type="text" name="title" placeholder="e.g. Thinking, Fast and Slow" required />
+        </label>
+        <label class="field">
+          <span>Author</span>
+          <input type="text" name="author" placeholder="e.g. Daniel Kahneman" />
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Total Pages</span>
+            <input type="number" name="totalPages" min="1" value="300" required />
+          </label>
+          <label class="field">
+            <span>Current Page</span>
+            <input type="number" name="currentPage" min="0" value="0" />
+          </label>
+        </div>
+        <label class="field">
+          <span>Status</span>
+          <select name="status">
+            <option value="reading">Currently Reading</option>
+            <option value="want">Want to Read</option>
+            <option value="completed">Completed</option>
+          </select>
+        </label>
+        <div class="form-actions">
+          <button class="btn btn-primary" type="submit">Add Book</button>
+          <button class="btn btn-ghost" id="btn-cancel-add-book" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="/app.js"></script>
+</body>
+</html>
