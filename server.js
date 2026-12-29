@@ -4,6 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const sarvamSuite = require('./sarvam-suite');
 
 const DEFAULT_PORT = Number(process.env.PORT) || 3001;
 const PUBLIC_DIR = path.join(__dirname, 'public');
@@ -277,14 +278,44 @@ function generateOfflineRecall({ bookTitle = 'Your Book', author = '', text = ''
   };
 }
 
+function computeOfflineRetentionAnalysis(text) {
+  const clean = String(text || '').trim();
+  const words = clean.split(/\s+/).filter(Boolean);
+  const wordCount = words.length;
+  const technicalTerms = words.filter((w) => w.length >= 8).length;
+  const difficulty =
+    wordCount > 45 || technicalTerms >= 5
+      ? 'Dense'
+      : wordCount > 20 || technicalTerms >= 2
+      ? 'Intermediate'
+      : 'Foundational';
+  const clarityScore = wordCount >= 12 && wordCount <= 90 ? 4 : 3;
+  const retentionPriority = Math.min(0.95, Math.max(0.55, +(0.6 + Math.min(0.3, technicalTerms * 0.04)).toFixed(2)));
+  return {
+    provider: 'offline',
+    highRetentionValue: retentionPriority >= 0.65,
+    retentionConfidence: retentionPriority,
+    difficulty,
+    clarityScore,
+  };
+}
+
 /**
- * Generate recall cards and summary via Sarvam AI when SARVAM_API_KEY is configured,
- * falling back gracefully to the built-in offline engine.
+ * Generate recall cards, summary, Prism retention analysis, and optional Indic translation
+ * via Sarvam AI when SARVAM_API_KEY is configured, falling back gracefully offline.
  */
 async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
   const apiKey = (process.env.SARVAM_API_KEY || '').trim();
+  const targetLanguage = String(input.targetLanguage || 'en-IN').trim() || 'en-IN';
+  const offlineRetention = computeOfflineRetentionAnalysis(input.text);
+
   if (!apiKey || typeof fetchImpl !== 'function') {
-    return generateOfflineRecall(input);
+    return {
+      ...generateOfflineRecall(input),
+      retentionAnalysis: offlineRetention,
+      targetLanguage,
+      translatedSummary: null,
+    };
   }
 
   const systemPrompt =
@@ -300,7 +331,7 @@ async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
     .join('\n');
 
   try {
-    const response = await fetchImpl('https://api.sarvam.ai/v1/chat/completions', {
+    const chatPromise = fetchImpl('https://api.sarvam.ai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -308,7 +339,8 @@ async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'sarvam-m',
+        model: 'sarvam-105b',
+        reasoning_effort: 'low',
         temperature: 0.3,
         messages: [
           { role: 'system', content: systemPrompt },
@@ -318,10 +350,44 @@ async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
       signal: AbortSignal.timeout(12000),
     });
 
+    const prismPromise = sarvamSuite
+      .decide({
+        apiKey,
+        fetchImpl,
+        state: `Book: ${input.bookTitle || 'Untitled'}. Passage: ${String(input.text || '').slice(0, 900)}`,
+        questions: {
+          high_retention_value: {
+            type: 'noul',
+            instructions: 'Is this passage high-leverage conceptual knowledge worth turning into spaced-repetition flashcards?',
+          },
+          difficulty: {
+            type: 'choice',
+            instructions: 'Estimate cognitive difficulty for active recall',
+            criteria: {
+              Foundational: 'Simple intuitive idea',
+              Intermediate: 'Requires synthesis of 2+ concepts',
+              Dense: 'Technical or nuanced multi-step logic',
+            },
+          },
+          clarity_score: {
+            type: 'score',
+            instructions: 'Rate clarity of this passage from 1 to 5',
+            criteria: ['1 - Very murky', '2 - Abstract', '3 - Clear', '4 - Crisp', '5 - Crystal clear'],
+          },
+        },
+        timeoutMs: 10000,
+      })
+      .catch(() => null);
+
+    const [response, prismResult] = await Promise.all([chatPromise, prismPromise]);
+
     if (!response.ok) {
       const offline = generateOfflineRecall(input);
       return {
         ...offline,
+        retentionAnalysis: offlineRetention,
+        targetLanguage,
+        translatedSummary: null,
         fallback: true,
         fallbackReason: `Sarvam API returned HTTP ${response.status}`,
       };
@@ -329,17 +395,18 @@ async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
 
     const payload = await response.json();
     const rawContent = payload?.choices?.[0]?.message?.content || '';
-    const jsonMatch = rawContent.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) {
+    const parsed = sarvamSuite.parseJsonFromLLM(rawContent);
+    if (!parsed) {
       const offline = generateOfflineRecall(input);
       return {
         ...offline,
+        retentionAnalysis: offlineRetention,
+        targetLanguage,
+        translatedSummary: null,
         fallback: true,
         fallbackReason: 'Could not parse JSON from Sarvam AI response',
       };
     }
-
-    const parsed = JSON.parse(jsonMatch[0]);
     const summary = Array.isArray(parsed.summary)
       ? parsed.summary.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
       : [];
@@ -354,20 +421,60 @@ async function generateRecallWithAI(input, fetchImpl = globalThis.fetch) {
       const offline = generateOfflineRecall(input);
       return {
         ...offline,
+        retentionAnalysis: offlineRetention,
+        targetLanguage,
+        translatedSummary: null,
         fallback: true,
         fallbackReason: 'Sarvam AI returned no recall cards',
       };
     }
 
+    const finalSummary = summary.length > 0 ? summary : generateOfflineRecall(input).summary;
+    const prismAnswers = prismResult?.answers;
+    const retentionAnalysis =
+      prismAnswers && prismAnswers.difficulty
+        ? {
+            provider: 'sarvam-prism',
+            highRetentionValue: (prismAnswers.high_retention_value?.noul ?? 0.7) >= 0.5,
+            retentionConfidence: Number((prismAnswers.high_retention_value?.noul ?? 0.7).toFixed(2)),
+            difficulty: prismAnswers.difficulty?.choice || offlineRetention.difficulty,
+            clarityScore: Number(prismAnswers.clarity_score?.score || offlineRetention.clarityScore),
+          }
+        : offlineRetention;
+
+    let translatedSummary = null;
+    if (targetLanguage && targetLanguage !== 'en-IN') {
+      try {
+        const joined = finalSummary.join(' ');
+        const tr = await sarvamSuite.translateText({
+          apiKey,
+          fetchImpl,
+          input: joined,
+          sourceLanguageCode: 'en-IN',
+          targetLanguageCode: targetLanguage,
+        });
+        translatedSummary = tr.translatedText || null;
+      } catch {
+        translatedSummary = null;
+      }
+    }
+
     return {
       provider: 'sarvam',
-      summary: summary.length > 0 ? summary : generateOfflineRecall(input).summary,
+      model: 'sarvam-105b',
+      summary: finalSummary,
       cards,
+      retentionAnalysis,
+      targetLanguage,
+      translatedSummary,
     };
   } catch (err) {
     const offline = generateOfflineRecall(input);
     return {
       ...offline,
+      retentionAnalysis: offlineRetention,
+      targetLanguage,
+      translatedSummary: null,
       fallback: true,
       fallbackReason: err.message || 'Network error calling Sarvam AI',
     };
@@ -682,6 +789,16 @@ function createServer(options = {}) {
           return;
         }
         serveStatic(pathname, res);
+        return;
+      }
+
+      // Sarvam AI Full Suite endpoints
+      if (
+        await sarvamSuite.handleSarvamRoutes(req, res, pathname, method, {
+          appName: 'PagePulse',
+          appRole: 'reading memory & active recall coach',
+        })
+      ) {
         return;
       }
 
@@ -1038,9 +1155,10 @@ function createServer(options = {}) {
         const bookTitle = String(body.bookTitle || book?.title || 'Your Book').trim();
         const author = String(body.author || book?.author || '').trim();
         const chapter = String(body.chapter || '').trim();
+        const targetLanguage = String(body.targetLanguage || 'en-IN').trim();
 
         const generated = await generateRecallWithAI(
-          { bookTitle, author, chapter, text },
+          { bookTitle, author, chapter, text, targetLanguage },
           fetchImpl
         );
 
@@ -1082,10 +1200,12 @@ function createServer(options = {}) {
 }
 
 if (require.main === module) {
+  sarvamSuite.loadDotEnv(path.join(__dirname, '.env'));
+  const port = Number(process.env.PORT) || DEFAULT_PORT;
   const server = createServer();
-  server.listen(DEFAULT_PORT, () => {
+  server.listen(port, () => {
     const mode = process.env.SARVAM_API_KEY ? 'Sarvam AI enabled' : 'Offline synthesis mode';
-    console.log(`PagePulse running at http://localhost:${DEFAULT_PORT} (${mode})`);
+    console.log(`PagePulse running at http://localhost:${port} (${mode})`);
   });
 }
 

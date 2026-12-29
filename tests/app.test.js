@@ -337,9 +337,33 @@ describe('PagePulse HTTP server, static assets, and REST API', () => {
       const body = await res.json();
       assert.equal(body.provider, 'sarvam');
       assert.equal(body.cards[0].front, 'Sarvam Q1?');
+      assert.ok(body.retentionAnalysis);
     } finally {
       delete process.env.SARVAM_API_KEY;
       await sarvamCtx.close();
+    }
+  });
+
+  it('serves Sarvam suite capabilities and TTS fallback', async () => {
+    const prevKey = process.env.SARVAM_API_KEY;
+    delete process.env.SARVAM_API_KEY;
+    try {
+      const capRes = await fetch(`${ctx.baseUrl}/api/sarvam/capabilities`);
+      assert.equal(capRes.status, 200);
+      const cap = await capRes.json();
+      assert.equal(cap.ok, true);
+      assert.equal(cap.models.chat, 'sarvam-105b');
+
+      const ttsRes = await fetch(`${ctx.baseUrl}/api/sarvam/tts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Read 20 pages today.' }),
+      });
+      assert.equal(ttsRes.status, 200);
+      const tts = await ttsRes.json();
+      assert.equal(tts.provider, 'browser-fallback');
+    } finally {
+      if (prevKey !== undefined) process.env.SARVAM_API_KEY = prevKey;
     }
   });
 });

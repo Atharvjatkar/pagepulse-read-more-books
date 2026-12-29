@@ -340,20 +340,41 @@
     const container = document.getElementById('ai-results');
     const meta = document.getElementById('ai-result-meta');
     const saveAllBtn = document.getElementById('btn-save-all-ai');
+    const speakBtn = document.getElementById('btn-speak-ai');
 
     state.lastAiOutput = { ...result, bookId };
     meta.textContent =
       result.provider === 'sarvam'
-        ? 'Generated via Sarvam AI (sarvam-m)'
+        ? `Generated via Sarvam AI (${result.model || 'sarvam-105b'} + ${result.retentionAnalysis?.provider === 'sarvam-prism' ? 'sarvam-prism' : 'analysis'})`
         : result.fallback
         ? `Offline synthesis fallback (${result.fallbackReason || 'API unavailable'})`
         : 'Generated via built-in Offline Synthesis';
 
     saveAllBtn.classList.toggle('hidden', !result.cards || result.cards.length === 0);
+    if (speakBtn) {
+      speakBtn.classList.toggle('hidden', !result.summary || result.summary.length === 0);
+    }
+
+    const retention = result.retentionAnalysis;
+    const prismHtml = retention
+      ? `<div class="ai-card-preview" style="margin-bottom:0.85rem;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <span class="deck-front">Retention Assessment (${retention.provider === 'sarvam-prism' ? 'Sarvam Prism' : 'Heuristic'})</span>
+            <span class="pill-note">${escapeHtml(retention.difficulty)} &middot; Clarity ${retention.clarityScore}/5 &middot; Priority ${Math.round((retention.retentionConfidence || 0.7) * 100)}%</span>
+          </div>
+        </div>`
+      : '';
 
     const summaryHtml = (result.summary || [])
       .map((bullet) => `<li>${escapeHtml(bullet)}</li>`)
       .join('');
+
+    const translatedHtml = result.translatedSummary
+      ? `<div class="ai-card-preview" style="margin-bottom:0.9rem;">
+          <div class="deck-front">Translated Summary (${escapeHtml(result.targetLanguage)})</div>
+          <div class="deck-back" style="color:var(--ink);margin-top:0.25rem;">${escapeHtml(result.translatedSummary)}</div>
+        </div>`
+      : '';
 
     const cardsHtml = (result.cards || [])
       .map(
@@ -372,8 +393,10 @@
 
     container.className = '';
     container.innerHTML = `
+      ${prismHtml}
       <h3 style="font-size: 1rem; margin-bottom: 0.35rem;">Key Takeaways</h3>
       <ul class="ai-summary-list">${summaryHtml}</ul>
+      ${translatedHtml}
       <h3 style="font-size: 1rem; margin-bottom: 0.6rem;">Generated Recall Cards</h3>
       ${cardsHtml}
     `;
@@ -671,6 +694,48 @@
     });
 
     // AI Studio form & save buttons
+    document.getElementById('ai-demo-btn').addEventListener('click', () => {
+      document.getElementById('ai-chapter-input').value = 'Ch. 2, p. 45';
+      document.getElementById('ai-text-input').value =
+        'Desirable difficulty means making retrieval slightly effortful strengthens neural pathways far more than passive rereading. Spacing reviews across expanding intervals forces active reconstruction.';
+      document.getElementById('ai-form').requestSubmit();
+    });
+
+    document.getElementById('btn-speak-ai').addEventListener('click', async () => {
+      if (!state.lastAiOutput) return;
+      const speakBtn = document.getElementById('btn-speak-ai');
+      const textToRead =
+        state.lastAiOutput.translatedSummary ||
+        (state.lastAiOutput.summary || []).join('. ');
+      if (!textToRead) return;
+      speakBtn.disabled = true;
+      speakBtn.textContent = 'Synthesizing audio...';
+      try {
+        const res = await api('/api/sarvam/tts', {
+          method: 'POST',
+          body: JSON.stringify({
+            text: textToRead,
+            languageCode: state.lastAiOutput.targetLanguage || 'en-IN',
+            speaker: 'shubh_en_narration',
+          }),
+        });
+        if (res.audioBase64) {
+          const audio = new Audio(`data:${res.mimeType || 'audio/wav'};base64,${res.audioBase64}`);
+          await audio.play();
+          showToast('Playing Bulbul v4 audio summary');
+        } else if ('speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(textToRead);
+          window.speechSynthesis.speak(u);
+          showToast('Playing browser speech preview');
+        }
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        speakBtn.disabled = false;
+        speakBtn.textContent = 'Listen (Bulbul v4)';
+      }
+    });
+
     document.getElementById('ai-form').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -684,6 +749,7 @@
           body: JSON.stringify({
             bookId,
             chapter: fd.get('chapter'),
+            targetLanguage: fd.get('targetLanguage') || 'en-IN',
             text: fd.get('text'),
           }),
         });
